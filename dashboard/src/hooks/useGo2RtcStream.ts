@@ -4,21 +4,34 @@ import type { Connection } from "home-assistant-js-websocket";
 import { RETRY_DELAY, MAX_RETRIES, safePlay } from "../components/go2rtc-constants";
 
 interface UseGo2RtcStreamOptions {
-  /** Camera entity ID — HA signs the WebRTC path and resolves the stream from this. */
+  /** Camera entity ID. */
   cameraEntity: string;
   onPlaying?: () => void;
 }
 
+interface CandidateInit {
+  candidate: string;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
+}
+
+type WebRtcEvent =
+  | { type: "session"; session_id: string }
+  | { type: "answer"; answer: string }
+  | { type: "candidate"; candidate: CandidateInit }
+  | { type: "error"; code: string; message: string };
+
+interface ClientConfig {
+  configuration: RTCConfiguration;
+}
+
 /**
- * Manages the go2rtc WebRTC stream connection lifecycle.
- *
- * go2rtc runs as HA Core's own bundled `go2rtc` integration (not exposed on
- * any external port — confirmed via `config_entries` on this instance) — so
- * every client, desktop included, goes through HA's own authenticated
- * `/api/webrtc/ws` signaling on port 8123 (the AlexxIT VideoRTC approach:
- * trickle ICE, webrtc/offer + webrtc/answer message types). There is no
- * separate MSE/direct-port-1984 path here; that requires a standalone go2rtc
- * instance, which this installation doesn't run.
+ * Manages a camera's live stream via HA Core's own native WebRTC API
+ * (`camera/webrtc/*` websocket commands — NOT the AlexxIT/go2rtc-direct
+ * signed-path protocol, which this installation doesn't register at all).
+ * The backing media is still go2rtc (HA Core's bundled `go2rtc` integration,
+ * confirmed loaded via config_entries), just reached through HA's own
+ * signaling rather than talking to it directly.
  */
 export function useGo2RtcStream({ cameraEntity, onPlaying }: UseGo2RtcStreamOptions) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -28,7 +41,7 @@ export function useGo2RtcStream({ cameraEntity, onPlaying }: UseGo2RtcStreamOpti
   );
 
   useEffect(() => {
-    if (!videoRef.current) {
+    if (!videoRef.current || !connection || !cameraEntity) {
       setStatus("error");
       return;
     }
@@ -37,119 +50,34 @@ export function useGo2RtcStream({ cameraEntity, onPlaying }: UseGo2RtcStreamOpti
     let disposed = false;
     let retryCount = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let ws: WebSocket | null = null;
     let pc: RTCPeerConnection | null = null;
+    let unsubscribe: (() => Promise<void>) | null = null;
+    let sessionId: string | null = null;
+    let handled = false;
+    // ICE gathering starts as soon as setLocalDescription runs, before the
+    // server has assigned a session_id — queue candidates until it arrives.
+    let pendingCandidates: CandidateInit[] = [];
 
-    async function connect() {
-      if (disposed) return;
-      setStatus("connecting");
-
-      if (!connection || !cameraEntity) {
-        setStatus("error");
-        return;
-      }
-      try {
-        const data = await connection.sendMessagePromise<{ path: string }>({
-          type: "auth/sign_path",
-          path: "/api/webrtc/ws",
-        });
-        if (disposed) return;
-
-        const haUrl = window.location.origin;
-        const wsUrl = `${haUrl.replace(/^http/, "ws")}${data.path}&entity=${cameraEntity}`;
-        ws = new WebSocket(wsUrl);
-        ws.binaryType = "arraybuffer";
-        connectWebRtc(ws, video);
-      } catch (e) {
-        console.error("go2rtc: failed to sign WebSocket path", e);
-        scheduleRetry();
-      }
+    function sendCandidate(candidate: CandidateInit) {
+      if (!sessionId) return;
+      connection!
+        .sendMessagePromise({
+          type: "camera/webrtc/candidate",
+          entity_id: cameraEntity,
+          session_id: sessionId,
+          candidate,
+        })
+        .catch((e) => console.error("camera webrtc: candidate send failed", e));
     }
 
-    // Replicates AlexxIT VideoRTC: trickle ICE, webrtc/offer + webrtc/answer
-    // message types, signed WebSocket through HA's HTTP server.
-    function connectWebRtc(socket: WebSocket, vid: HTMLVideoElement) {
-      let handled = false;
-
-      socket.onopen = async () => {
-        if (disposed) return;
-        try {
-          pc = new RTCPeerConnection({
-            bundlePolicy: "max-bundle",
-            iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
-          });
-
-          pc.addTransceiver("video", { direction: "recvonly" });
-          pc.addTransceiver("audio", { direction: "recvonly" });
-
-          // Trickle ICE — send candidates as they arrive
-          pc.onicecandidate = (ev) => {
-            if (socket.readyState !== WebSocket.OPEN) return;
-            const candidate = ev.candidate ? ev.candidate.toJSON().candidate : "";
-            socket.send(JSON.stringify({ type: "webrtc/candidate", value: candidate }));
-          };
-
-          pc.ontrack = (ev) => {
-            if (disposed) return;
-            if (ev.streams.length > 0) {
-              vid.srcObject = ev.streams[0];
-              safePlay(vid);
-            }
-          };
-
-          pc.onconnectionstatechange = () => {
-            if (disposed) return;
-            if (pc?.connectionState === "connected") {
-              setStatus((prev) => {
-                if (prev !== "playing") onPlaying?.();
-                return "playing";
-              });
-            }
-            if (pc?.connectionState === "failed" || pc?.connectionState === "disconnected") {
-              if (!handled) { handled = true; scheduleRetry(); }
-            }
-          };
-
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-
-          // Send offer immediately — don't wait for ICE gathering
-          if (disposed) return;
-          socket.send(JSON.stringify({
-            type: "webrtc/offer",
-            value: offer.sdp,
-          }));
-        } catch (e) {
-          console.error("go2rtc: WebRTC offer failed", e);
-          if (!handled) { handled = true; scheduleRetry(); }
-        }
-      };
-
-      socket.onmessage = async (ev) => {
-        if (disposed || typeof ev.data !== "string") return;
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg.type === "webrtc/answer") {
-            await pc?.setRemoteDescription({ type: "answer", sdp: msg.value });
-          } else if (msg.type === "webrtc/candidate") {
-            if (msg.value) {
-              await pc?.addIceCandidate({ candidate: msg.value, sdpMid: "0" });
-            }
-          } else if (msg.type === "error") {
-            console.log("go2rtc:", msg.value);
-            if (!handled) { handled = true; scheduleRetry(); }
-          }
-        } catch (e) {
-          console.error("go2rtc: WebRTC message error", e);
-        }
-      };
-
-      socket.onerror = () => {
-        if (!disposed && !handled) { handled = true; scheduleRetry(); }
-      };
-      socket.onclose = () => {
-        if (!disposed && !handled) { handled = true; scheduleRetry(); }
-      };
+    function cleanup() {
+      unsubscribe?.();
+      unsubscribe = null;
+      pc?.close();
+      pc = null;
+      sessionId = null;
+      pendingCandidates = [];
+      video.srcObject = null;
     }
 
     function scheduleRetry() {
@@ -164,23 +92,86 @@ export function useGo2RtcStream({ cameraEntity, onPlaying }: UseGo2RtcStreamOpti
       }
     }
 
-    function cleanup() {
-      if (ws) {
-        ws.onopen = null;
-        ws.onmessage = null;
-        ws.onerror = null;
-        ws.onclose = null;
-        ws.close();
-        ws = null;
+    async function connect() {
+      if (disposed) return;
+      setStatus("connecting");
+      handled = false;
+      try {
+        const config = await connection!.sendMessagePromise<ClientConfig>({
+          type: "camera/webrtc/get_client_config",
+          entity_id: cameraEntity,
+        });
+        if (disposed) return;
+
+        pc = new RTCPeerConnection(config.configuration);
+        pc.addTransceiver("video", { direction: "recvonly" });
+        pc.addTransceiver("audio", { direction: "recvonly" });
+
+        pc.ontrack = (ev) => {
+          if (disposed) return;
+          if (ev.streams.length > 0) {
+            video.srcObject = ev.streams[0];
+            safePlay(video);
+          }
+        };
+
+        pc.onconnectionstatechange = () => {
+          if (disposed) return;
+          if (pc?.connectionState === "connected") {
+            retryCount = 0;
+            setStatus((prev) => {
+              if (prev !== "playing") onPlaying?.();
+              return "playing";
+            });
+          }
+          if (pc?.connectionState === "failed" || pc?.connectionState === "disconnected") {
+            if (!handled) { handled = true; scheduleRetry(); }
+          }
+        };
+
+        pc.onicecandidate = (ev) => {
+          if (!ev.candidate) return;
+          const candidate: CandidateInit = {
+            candidate: ev.candidate.candidate,
+            sdpMid: ev.candidate.sdpMid,
+            sdpMLineIndex: ev.candidate.sdpMLineIndex,
+          };
+          if (sessionId) sendCandidate(candidate);
+          else pendingCandidates.push(candidate);
+        };
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        if (disposed) return;
+
+        unsubscribe = await connection!.subscribeMessage<WebRtcEvent>(
+          async (event) => {
+            if (disposed) return;
+            if (event.type === "session") {
+              sessionId = event.session_id;
+              pendingCandidates.forEach(sendCandidate);
+              pendingCandidates = [];
+            } else if (event.type === "answer") {
+              await pc?.setRemoteDescription({ type: "answer", sdp: event.answer });
+            } else if (event.type === "candidate") {
+              if (event.candidate.candidate) {
+                await pc?.addIceCandidate(event.candidate);
+              }
+            } else if (event.type === "error") {
+              console.error("camera webrtc:", event.code, event.message);
+              if (!handled) { handled = true; scheduleRetry(); }
+            }
+          },
+          {
+            type: "camera/webrtc/offer",
+            entity_id: cameraEntity,
+            offer: offer.sdp,
+          },
+        );
+      } catch (e) {
+        console.error("camera webrtc: failed to connect", e);
+        if (!handled) { handled = true; scheduleRetry(); }
       }
-      if (pc) {
-        pc.ontrack = null;
-        pc.onicecandidate = null;
-        pc.onconnectionstatechange = null;
-        pc.close();
-        pc = null;
-      }
-      video.srcObject = null;
     }
 
     connect();
@@ -203,7 +194,7 @@ export function useGo2RtcStream({ cameraEntity, onPlaying }: UseGo2RtcStreamOpti
       if (timer) clearTimeout(timer);
       cleanup();
     };
-  }, [cameraEntity, connection]);
+  }, [cameraEntity, connection, onPlaying]);
 
   return { status, videoRef };
 }
