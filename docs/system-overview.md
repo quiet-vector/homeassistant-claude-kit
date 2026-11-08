@@ -103,11 +103,74 @@ membership no longer affects it.
 
 ## People / Presence
 
-<!-- Person entities and tracking method -->
+- `person.phillip`, `person.kristine`, `person.kennedy_breton` — tracked via
+  mobile app GPS (primary) plus a UniFi `device_tracker` on the home network
+  as a backup signal (2026-11-08):
+  - Phillip: `device_tracker.phil_s_iphone_14_pro_max` +
+    `device_tracker.unifi_default_de_b4_f2_8a_dd_2e`
+  - Kristine: `device_tracker.kristines_iphone_14_pro_max_2` +
+    `device_tracker.kristines_iphone_14_pro_max_apple_watch` +
+    `device_tracker.kristines_iphone_wifi`
+  - Kennedy: `device_tracker.kennedys_iphone` + `device_tracker.kennedys_iphone_wifi`
+- `person.zavier` — **no tracking source configured.** No UniFi client could
+  be confidently identified as his device among the unnamed entries; needs the
+  UniFi app checked for his phone's name/MAC before wiring one in.
 
-- People tracked: _
-- Tracking method: (HA companion app / router / BLE)
-- Person entities: _
+### UniFi device_tracker cleanup (2026-11-08)
+
+The `unifi` integration creates a `device_tracker` for every network client
+it's ever seen, named `unifi_default_<mac>` when the client's name in the
+UniFi controller doesn't slugify cleanly (same underlying bug as the
+mobile_app curly-apostrophe issue — a client literally named `Kennedy’s
+iPhone 14` falls back to its MAC rather than a clean slug). This had
+accumulated 22 such entities, only 2 of which were wired to a person.
+
+Found and fixed in the process:
+- Kennedy's person entity was tracking his **retired** iPhone 8 Plus; his
+  current iPhone 14 had a tracker sitting unused the whole time. Renamed it
+  to `device_tracker.kennedys_iphone_wifi`, swapped it into his person entity,
+  disabled the stale 8 Plus tracker.
+- Kristine's iPhone had no UniFi backup at all. Her tracker was labeled
+  `Kristine’s iPhone 17` in UniFi (model number is stale — her actual current
+  phone is an iPhone 18, see the notify-service note above with the same
+  "label never updated after upgrade" pattern) but was clearly still her live
+  device (the only candidate, actively connecting). Renamed to
+  `device_tracker.kristines_iphone_wifi` deliberately *without* a model
+  number, added as a third source on her person entity.
+- The remaining 19 unused `unifi_default_*` trackers were disabled
+  (`disabled_by: user`) rather than removed, so they can be re-enabled if ever
+  needed without losing history.
+
+### UniFi monitoring sensors enabled (2026-11-08)
+
+The `unifi` integration had ~424 entities registered but 369 disabled by
+default (standard HA behavior for integrations with this many diagnostic
+entities) — only device trackers and a few switch-specific extras were on.
+Enabled the monitoring layer: dual-WAN latency (Cloudflare/Google/Microsoft ×
+WAN1+WAN2) and state/uptime/CPU/memory/temperature for the gateway (`Dream
+Machine Special Edition`), plus state/uptime/CPU/memory/client-count for
+every switch and AP (`USW Pro Max 16 PoE`, `USW Ultra`, the 3 `FlexMini`
+switches, `U6-LR-MainFloor`, `U6-Mesh-MasterBedroom`), plus PoE-power and
+link-speed for the critical infra riding on the main switch: the Zigbee
+coordinator (`SLZB-06U`, port 15), `homebrainpi`, and the Ollama server.
+
+Two things worth knowing if you touch this again:
+- Enabling a `unifi` entity that's disabled with `disabled_by: integration`
+  isn't enough by itself if its **parent device** is also disabled
+  (`disabled_by: device` cascades from there) — you'll get `invalid_info:
+  Device is disabled` until the device itself is re-enabled first
+  (`ha-ws device update <device_id> disabled_by=none`).
+- Newly-enabled entities don't instantiate until the `unifi` config entry is
+  reloaded — `ha-ws raw config_entries/reload entry_id=...` doesn't exist;
+  use the REST endpoint instead: `ha-api post
+  config/config_entries/entry/<entry_id>/reload '{}'`.
+
+**Deliberately left disabled:** the integration also exposes ~100 firewall
+ALLOW/BLOCK rule switches (e.g. `ALLOW - Kids to Internet`,
+`BLOCK - IoT External DNS`) and ~135 total switch entities, mostly per-client
+block toggles and per-port PoE control. These let you flip real firewall
+rules from HA, which is a materially different risk than read-only
+monitoring — not enabled without an explicit ask.
 
 ## Notifications / Alerts
 
