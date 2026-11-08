@@ -136,8 +136,47 @@ export const OUTDOOR_TEMP = "sensor.halifax_temperature";
 export const OUTDOOR_HUMIDITY = "sensor.halifax_humidity";
 
 // ── Energy ────────────────────────────────────────────────────────────────
+// No solar or EV charger — this is grid-only consumption + cost tracking via
+// a Shelly Pro 3EM at the panel, plus per-device metered plugs.
 
 export const SOLAR_POWER = "sensor.shellypro3em_841fe8904ea0_power"; // total house power — update if solar sensor differs
+
+export interface DeviceEnergyConfig {
+  name: string;
+  icon: string;
+  /** Instant power sensor (W). Omit if the device only reports energy. */
+  powerSensor?: string;
+  /** Energy sensor — kWh (cumulative) or Wh (daily, resets at midnight). */
+  energySensor: string;
+}
+
+export interface HomeEnergyConfig {
+  powerNow: string;
+  dailyCost: string;
+  cycleEnergy: string;
+  cycleCost: string;
+  rate: string;
+  serviceFee: string;
+  hstRate: string;
+  devices: DeviceEnergyConfig[];
+}
+
+export const HOME_ENERGY_CONFIG: HomeEnergyConfig = {
+  powerNow: "sensor.home_power_now",
+  dailyCost: "sensor.home_daily_energy_cost",
+  cycleEnergy: "sensor.home_billing_cycle_energy",
+  cycleCost: "sensor.home_billing_cycle_energy_cost",
+  rate: "input_number.ns_power_energy_rate",
+  serviceFee: "input_number.ns_power_service_fee",
+  hstRate: "input_number.ns_power_hst_rate",
+  devices: [
+    { name: "Wine Fridge", icon: "mdi:fridge-outline", powerSensor: "sensor.wine_fridge_power", energySensor: "sensor.wine_fridge_energy" },
+    { name: "Garage Fridge", icon: "mdi:fridge-outline", powerSensor: "sensor.garage_fridge_plug_power", energySensor: "sensor.garage_fridge_plug_energy" },
+    { name: "Server", icon: "mdi:server", powerSensor: "sensor.server_plug_power", energySensor: "sensor.server_plug_energy" },
+    { name: "Washer", icon: "mdi:washing-machine", energySensor: "sensor.laundry_room_washer_energy_today" },
+    { name: "Dryer", icon: "mdi:tumble-dryer", energySensor: "sensor.laundry_room_dryer_energy_today" },
+  ],
+};
 
 // ── Cameras ───────────────────────────────────────────────────────────────
 

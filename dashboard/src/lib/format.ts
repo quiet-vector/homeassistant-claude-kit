@@ -33,6 +33,31 @@ export function formatPower(watts: number): string {
   return `${Math.round(watts)} W`;
 }
 
+/** Convert an energy value with its unit to watt-hours */
+export function toWattHours(value: string | number | undefined, unit?: string): number | null {
+  const n = parseNumericState(value);
+  if (n === null) return null;
+  if (!unit) return n;
+  const u = unit.toLowerCase();
+  if (u === "kwh") return n * 1000;
+  if (u === "mwh") return n * 1_000_000;
+  return n; // assume Wh
+}
+
+/** Format watt-hours to a human-readable string */
+export function formatEnergy(wattHours: number): string {
+  if (Math.abs(wattHours) >= 1000) {
+    return `${(wattHours / 1000).toFixed(1)} kWh`;
+  }
+  return `${Math.round(wattHours)} Wh`;
+}
+
+/** Format a monetary amount — CAD by default, matching this house's utility */
+export function formatCurrency(value: number, currency = "CAD"): string {
+  const symbol = currency === "CAD" || currency === "USD" ? "$" : "";
+  return `${symbol}${value.toFixed(2)}`;
+}
+
 /** Format milliseconds to a human-readable duration */
 export function formatDuration(ms: number): string {
   const totalSec = Math.floor(ms / 1000);
