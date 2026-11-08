@@ -81,8 +81,6 @@ export interface CameraConfig {
   wifiSensor: string;
   /** binary_sensor for camera charging state. Use "" if none. */
   chargingSensor: string;
-  /** go2rtc stream name for live view. Use "" if no live stream. */
-  go2rtcStream: string;
   /** Whether this camera has a gate lock control */
   hasGateLock?: boolean;
 }
@@ -192,7 +190,6 @@ export const CAMERAS: CameraConfig[] = [
     eventImage: "",
     wifiSensor: "",
     chargingSensor: "",
-    go2rtcStream: "",
   },
   {
     id: "garage",
@@ -205,7 +202,6 @@ export const CAMERAS: CameraConfig[] = [
     eventImage: "",
     wifiSensor: "",
     chargingSensor: "",
-    go2rtcStream: "",
   },
 ];
 

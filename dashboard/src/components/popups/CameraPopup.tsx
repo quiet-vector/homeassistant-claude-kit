@@ -247,7 +247,6 @@ function CameraContent({ camera, onSnapshot, gateLockEntity }: { camera: CameraC
               {isStreaming ? (
                 <>
                   <Go2RtcPlayer
-                    stream={camera.go2rtcStream}
                     cameraEntity={camera.entity}
                     className="absolute inset-0 h-full w-full"
                     onPlaying={() => setIsPlaying(true)}

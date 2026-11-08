@@ -2,24 +2,21 @@ import { Icon } from "@iconify/react";
 import { useGo2RtcStream } from "../hooks/useGo2RtcStream";
 
 interface Go2RtcPlayerProps {
-  stream: string;
-  /** Camera entity ID — needed for WebRTC fallback on mobile */
-  cameraEntity?: string;
+  /** Camera entity ID — HA signs the WebRTC path and resolves the stream from this. */
+  cameraEntity: string;
   className?: string;
   onPlaying?: () => void;
 }
 
 /**
- * Plays a live go2rtc stream.
- *
- * Desktop (MSE available): fragmented MP4 via direct go2rtc WebSocket (port 1984).
- * iOS / HA app (no MSE): WebRTC via signed `/api/webrtc/ws` path through HA's
- * HTTP server (port 8123). This replicates the AlexxIT WebRTC Camera card approach.
+ * Plays a live camera stream via go2rtc WebRTC, signed through HA's own
+ * HTTP server (port 8123) — see useGo2RtcStream for why this is the only
+ * path (no standalone go2rtc instance runs on this installation).
  *
  * Only mount when camera entity state === "streaming".
  */
-export function Go2RtcPlayer({ stream, cameraEntity, className, onPlaying }: Go2RtcPlayerProps) {
-  const { status, videoRef } = useGo2RtcStream({ stream, cameraEntity, onPlaying });
+export function Go2RtcPlayer({ cameraEntity, className, onPlaying }: Go2RtcPlayerProps) {
+  const { status, videoRef } = useGo2RtcStream({ cameraEntity, onPlaying });
 
   return (
     <div className={`relative ${className ?? ""}`}>
