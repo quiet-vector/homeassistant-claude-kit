@@ -279,3 +279,45 @@ that land while the loop is already running out of the log.
   `claude-code-ha/`, `.env*`, `CLAUDE.md`, `zigbee2mqtt/`, `esphome/`,
   `node-red/`, `.cache/`, `*.bak-*`, and the HA runtime files. Verified with
   `make diff` on 2026-11-02 — reports zero deletions.
+
+## HA-Native Lovelace Dashboards (2026-11-08)
+
+These are HA's built-in storage-mode dashboards (`.storage/lovelace.*`),
+separate from the custom React panel in `dashboard/`. Edited directly via the
+`lovelace/config` / `lovelace/config/save` WS commands over SSH (see
+`config/CLAUDE.md`'s Lovelace section) — none of this lives in git.
+
+- **Outpost C2** (`outpost-c2`) — security/command-center view. Was already
+  accurate; upgraded "Internet Status" from raw ping checks
+  (`binary_sensor.1_1_1_1`/`8_8_8_8`) to the real Uptime Kuma reachability
+  sensors (`sensor.internet_reachability_status`,
+  `sensor.udm_se_reachability_status`, response time, 30-day uptime), and
+  added gateway state/uptime/CPU/WAN-latency to "System Health".
+- **Family View** (`family-view`) — had 11 dead entity references: 5 routine
+  scripts that were never built (`good_morning`, `leave_home`, `arrive_home`,
+  `movie_mode`, `kids_bedtime` — only `good_night` actually exists), 2 locks
+  (no smart locks installed), `cover.garage_door` (no opener control, contact
+  sensor only), `climate.home` (zero `climate.*` entities exist anywhere in
+  this instance), and 2 TVs under the wrong entity_id
+  (`media_player.living_room_tv`/`family_room_tv` → actually
+  `media_player.living_room_display`/`family_room_wifi`). Removed the dead
+  tiles/sections, fixed the TV refs.
+- **Areas** (`dashboard-areas`) — was templated placeholder content, never
+  adapted to the real house: every room used an identical
+  Lights/Occupancy/Climate/Media pattern regardless of what that room
+  actually has, and ~15 of ~20 entity references were dead. Rebuilt from the
+  authoritative area/device/entity registry (not name-guessing) to show only
+  what each room actually has. Real area list differs from the old room list
+  — e.g. "Family Room" is a basement area; Kitchen has no lights or occupancy
+  sensor at all (appliance-only card instead); Kennedy's real speaker is
+  `media_player.kennedys_bedroom`, not `kennedy_room_speaker`; Zavier's room
+  has no light, only `media_player.zaviers_bedroom_speaker`; "Exterior" was
+  split into the real Front Entry and Back Yard areas; added Office, Laundry
+  Room, and a Litter Robot (Basement Bathroom) card that didn't exist before.
+  Dining Room area exists in the registry but has zero smart entities —
+  skipped.
+- **Energy dashboard** (native page, not Lovelace cards — configured via
+  `energy/get_prefs` / `energy/save_prefs`) — added washer and dryer
+  (`sensor.laundry_room_washer_energy_today`/`dryer_energy_today`) to
+  `device_consumption`, alongside the existing wine fridge, garage fridge
+  plug, and server plug.
