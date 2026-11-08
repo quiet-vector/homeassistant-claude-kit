@@ -8,13 +8,12 @@ import {
   CONTEXT_CONFIG,
   QUICK_ACTIONS_CONFIG,
   ACTIVE_AUTOMATIONS_CONFIG,
-  VACUUM_CONFIG,
 } from "../lib/entities";
 import { ContextCard } from "../components/cards/ContextCard";
 import { QuickActions } from "../components/cards/QuickActions";
 import { RoomCard } from "../components/cards/RoomCard";
 import { ActiveAutomations } from "../components/cards/ActiveAutomations";
-import { VacuumCard } from "../components/cards/VacuumCard";
+import { LitterRobotCard } from "../components/cards/LitterRobotCard";
 import { MediaPlayerCard } from "../components/cards/MediaPlayerCard";
 import { RoomPopup } from "../components/popups/RoomPopup";
 
@@ -166,7 +165,7 @@ export function HomeView() {
         ))}
       </div>
 
-      <VacuumCard config={VACUUM_CONFIG} />
+      <LitterRobotCard />
 
       <ActiveAutomations config={ACTIVE_AUTOMATIONS_CONFIG} />
 

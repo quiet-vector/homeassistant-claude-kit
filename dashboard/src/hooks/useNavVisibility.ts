@@ -6,8 +6,8 @@ import { CLIMATE_MODE, SOLAR_POWER } from "../lib/entities";
 import { toWatts } from "../lib/format";
 
 /**
- * Filters navigation items based on visibility rules and swaps icons
- * for climate (summer ↔ winter) and energy (solar producing ↔ grid).
+ * Filters navigation items based on visibility rules and swaps the energy
+ * icon for solar producing vs. grid draw.
  */
 export function useNavVisibility(): NavItem[] {
   const entities = useHass((s) => s.entities) as HassEntities;
@@ -17,7 +17,6 @@ export function useNavVisibility(): NavItem[] {
     const climateMode = entities[CLIMATE_MODE]?.state;
     const isWinter =
       climateMode === "Winter" || climateMode === "Winter-Eco";
-    const isSummer = climateMode === "Summer";
 
     const isAdmin =
       user?.is_admin ?? false;
@@ -33,8 +32,6 @@ export function useNavVisibility(): NavItem[] {
         return true;
       })
       .map((item) => {
-        if (item.id === "climate" && isSummer)
-          return { ...item, icon: "lucide:thermometer-snowflake" };
         if (item.id === "energy" && !hasSolar)
           return { ...item, icon: "mdi:transmission-tower" };
         return item;
