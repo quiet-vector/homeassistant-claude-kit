@@ -10,8 +10,19 @@ class CustomDashboardPanel extends HTMLElement {
   connectedCallback() {
     const base = "/local/custom-dashboard";
 
-    // Style the host element
-    this.style.cssText = "display:block;width:100%;height:100%;";
+    // Style the host element. height:100% alone can collapse to a fraction
+    // of the screen if an ancestor in HA's own layout mis-measures its
+    // height (a known class of panel_custom bug — HA's own fix for
+    // ha-panel-custom was the same 100vh/100dvh fallback chain, anchoring
+    // to the true viewport instead of a possibly-broken ancestor chain).
+    // flex-shrink:0 + min-height are required too: if HA places this element
+    // inside a flex container that's itself short, a flex item gets shrunk
+    // below its specified height by default regardless of that height value
+    // (confirmed via DevTools: computed height matched the shrunk container,
+    // not the 100dvh we declared, on desktop Brave after HA 2026.11).
+    this.style.cssText =
+      "display:block;width:100%;height:100%;height:100vh;height:100dvh;" +
+      "min-height:100vh;min-height:100dvh;flex-shrink:0;flex-grow:1;";
 
     fetch(`${base}/.vite/manifest.json?_=${Date.now()}`)
       .then((r) => r.json())
@@ -46,7 +57,9 @@ class CustomDashboardPanel extends HTMLElement {
         // Fallback: load index.html directly (cache-busted with timestamp)
         const iframe = document.createElement("iframe");
         iframe.src = `${base}/index.html?v=${Date.now()}`;
-        iframe.style.cssText = "border:0;width:100%;height:100%;display:block;";
+        iframe.style.cssText =
+          "border:0;width:100%;height:100%;height:100vh;height:100dvh;" +
+          "min-height:100vh;min-height:100dvh;flex-shrink:0;display:block;";
         this.appendChild(iframe);
         this._forwardVisibility(iframe);
       });
@@ -55,7 +68,9 @@ class CustomDashboardPanel extends HTMLElement {
   _appendIframe(srcdocHtml) {
     const iframe = document.createElement("iframe");
     iframe.srcdoc = srcdocHtml;
-    iframe.style.cssText = "border:0;width:100%;height:100%;display:block;";
+    iframe.style.cssText =
+      "border:0;width:100%;height:100%;height:100vh;height:100dvh;" +
+      "min-height:100vh;min-height:100dvh;flex-shrink:0;display:block;";
     this.appendChild(iframe);
     this._forwardVisibility(iframe);
   }
