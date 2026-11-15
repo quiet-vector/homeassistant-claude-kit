@@ -7,14 +7,7 @@ import { Icon } from "@iconify/react";
 import type { CameraConfig } from "../../lib/entities";
 import { parseNumericState, formatRelativeTime } from "../../lib/format";
 import { buildImageUrl } from "../../lib/camera-utils";
-import {
-  authHeaders,
-  callServiceRest,
-  fireServiceRest,
-  triggerSnapshot,
-  pendingStopTimers,
-  startingStreams,
-} from "./camera-services";
+import { authHeaders, triggerSnapshot } from "./camera-services";
 import { CameraStats } from "./CameraStats";
 import { Go2RtcPlayer } from "../Go2RtcPlayer";
 import { SnapshotHistory, DateNavigator } from "../cards/SnapshotHistory";
@@ -40,7 +33,6 @@ function CameraContent({ camera, onSnapshot, gateLockEntity }: { camera: CameraC
   const entities = useHass((s) => s.entities) as HassEntities;
   const connection = useHass((s) => s.connection);
   const [imgError, setImgError] = useState(false);
-  const [isStreaming, setIsStreaming] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [viewingSnapshot, setViewingSnapshot] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
@@ -51,78 +43,10 @@ function CameraContent({ camera, onSnapshot, gateLockEntity }: { camera: CameraC
   const wifi = parseNumericState(entities[camera.wifiSensor]?.state);
   const charging = entities[camera.chargingSensor]?.state;
   const cameraState = entities[camera.entity]?.state;
-
-  // Watch camera entity state via WS subscription (replaces REST polling).
-  // Sets isStreaming once entity transitions to "streaming".
-  useEffect(() => {
-    if (!isStreaming && cameraState === "streaming") {
-      setIsStreaming(true);
-    }
-  }, [cameraState, isStreaming]);
-
-  // Auto-start stream on open, stop on unmount (popup close).
-  // Tries script.camera_switch_stream first (handles homebase constraint),
-  // falls back to direct eufy_security.start_p2p_livestream on failure.
-  // Stop timer uses module-level map so a new popup instance can cancel a pending stop.
-  useEffect(() => {
-    // Cancel any pending stop from a previous popup instance for this camera
-    const existingTimer = pendingStopTimers.get(camera.entity);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      pendingStopTimers.delete(camera.entity);
-    }
-
-    // Check current state — if already streaming, just connect
-    if (cameraState === "streaming") {
-      setIsStreaming(true);
-      return;
-    }
-
-    // Guard against React strict mode double-invoking this effect.
-    // Strict mode runs: mount → cleanup → remount. The cleanup runs BEFORE
-    // the remount, so a Set-based guard gets cleared too early. Use a
-    // timestamp instead — if a start was initiated < 10s ago, skip.
-    const lastStart = startingStreams.get(camera.entity) ?? 0;
-    if (Date.now() - lastStart < 10_000) {
-      return;
-    }
-    startingStreams.set(camera.entity, Date.now());
-
-    let cancelled = false;
-    (async () => {
-      // Try script first (handles homebase switching)
-      const ok = await callServiceRest("script", "camera_switch_stream", {
-        camera_entity: camera.entity,
-      });
-
-      // Fallback: direct start if script failed (addon restarting, script error, etc.)
-      if (!ok && !cancelled) {
-        await callServiceRest("eufy_security", "start_p2p_livestream", {
-          entity_id: camera.entity,
-        });
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      const entity = camera.entity;
-      const timer = setTimeout(() => {
-        pendingStopTimers.delete(entity);
-        // Fire-and-forget stop -- don't need to await or check result
-        fetch(`/api/states/${entity}`, { headers: authHeaders() })
-          .then((r) => r.ok ? r.json() : null)
-          .then((data) => {
-            if (data?.state === "streaming") {
-              fireServiceRest("eufy_security", "stop_p2p_livestream", {
-                entity_id: entity,
-              });
-            }
-          })
-          .catch(() => {});
-      }, 2000);
-      pendingStopTimers.set(entity, timer);
-    };
-  }, [camera.entity]);
+  // UniFi Protect cameras are always live (continuously recording, state is
+  // "recording" not "streaming") -- no start-stream service call needed,
+  // unlike the Eufy Security setup this component was originally built for.
+  const isStreaming = cameraState !== undefined && cameraState !== "unavailable";
 
   // Save snapshot once video frames are flowing (once per popup open).
   // Skips if a snapshot was saved within the last 15 minutes.
