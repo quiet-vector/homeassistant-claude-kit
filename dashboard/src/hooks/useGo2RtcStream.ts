@@ -40,6 +40,15 @@ export function useGo2RtcStream({ cameraEntity, onPlaying }: UseGo2RtcStreamOpti
     "connecting",
   );
 
+  // onPlaying is an inline arrow function from the caller (new reference on
+  // every render — HA entity updates make CameraPopup re-render often).
+  // Read it via ref instead of a dependency, or the effect below tears down
+  // and reconnects on every render, killing the stream before any frame can
+  // display (confirmed: logs showed dozens of reconnects/minute, each one
+  // reaching "connected" + ontrack and then being discarded).
+  const onPlayingRef = useRef(onPlaying);
+  onPlayingRef.current = onPlaying;
+
   useEffect(() => {
     if (!videoRef.current || !connection || !cameraEntity) {
       setStatus("error");
@@ -120,7 +129,7 @@ export function useGo2RtcStream({ cameraEntity, onPlaying }: UseGo2RtcStreamOpti
           if (pc?.connectionState === "connected") {
             retryCount = 0;
             setStatus((prev) => {
-              if (prev !== "playing") onPlaying?.();
+              if (prev !== "playing") onPlayingRef.current?.();
               return "playing";
             });
           }
@@ -194,7 +203,7 @@ export function useGo2RtcStream({ cameraEntity, onPlaying }: UseGo2RtcStreamOpti
       if (timer) clearTimeout(timer);
       cleanup();
     };
-  }, [cameraEntity, connection, onPlaying]);
+  }, [cameraEntity, connection]);
 
   return { status, videoRef };
 }
