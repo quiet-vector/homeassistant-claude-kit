@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useHass } from "@hakit/core";
 import type { HassEntities } from "home-assistant-js-websocket";
 import { motion } from "framer-motion";
@@ -9,57 +9,26 @@ import { buildImageUrl } from "../../lib/camera-utils";
 
 interface CameraCardProps {
   camera: CameraConfig;
-  snapshotVersion?: number;
   onTap: () => void;
 }
 
-export function CameraCard({ camera, snapshotVersion = 0, onTap }: CameraCardProps) {
+export function CameraCard({ camera, onTap }: CameraCardProps) {
   const entities = useHass((s) => s.entities) as HassEntities;
-  const [snapshotFailed, setSnapshotFailed] = useState(false);
+  const [liveImgFailed, setLiveImgFailed] = useState(false);
   const [eventImgFailed, setEventImgFailed] = useState(false);
-  const [snapshotMtime, setSnapshotMtime] = useState<number | null>(null);
-
-  useEffect(() => { setSnapshotFailed(false); }, [snapshotVersion]);
 
   const battery = parseNumericState(
     entities[camera.batterySensor]?.state,
   );
 
-  const imageEntity = entities[camera.eventImage];
-  const eventImageUrl = buildImageUrl(imageEntity);
-
-  // Fetch snapshot file's Last-Modified via HEAD request
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`/local/snapshots/${camera.id}.jpg?_h=${Date.now()}`, { method: "HEAD", cache: "no-store" })
-      .then((res) => {
-        const lm = res.headers.get("Last-Modified");
-        if (!cancelled && lm) setSnapshotMtime(new Date(lm).getTime());
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [camera.id, snapshotVersion]);
-
-  // Thumbnail age from actual file modification time
-  const thumbnailAge = snapshotMtime !== null
-    ? Math.floor((Date.now() - snapshotMtime) / 60_000)
-    : null;
-  const ageLabel =
-    thumbnailAge === null
-      ? null
-      : thumbnailAge < 5
-        ? "now"
-        : thumbnailAge < 60
-          ? `${thumbnailAge}m`
-          : thumbnailAge < 1440
-            ? `${Math.floor(thumbnailAge / 60)}h`
-            : `${Math.floor(thumbnailAge / 1440)}d`;
-  const ageStale = thumbnailAge !== null && thumbnailAge > 120; // >2h = stale
-  // Cache-bust with file mtime (reflects both stream and motion snapshots)
-  const cacheBuster = snapshotMtime ?? snapshotVersion;
-  const snapshotUrl = `/local/snapshots/${camera.id}.jpg?_t=${cacheBuster}`;
-  const imageUrl = !snapshotFailed
-    ? snapshotUrl
+  // Live frame via the camera entity's own entity_picture (HA's native
+  // /api/camera_proxy/<id>?token=... with a built-in rotating token) --
+  // there's no saved-snapshot archive, so this is always "now", not a
+  // historical capture.
+  const liveImageUrl = buildImageUrl(entities[camera.entity]);
+  const eventImageUrl = buildImageUrl(entities[camera.eventImage]);
+  const imageUrl = !liveImgFailed && liveImageUrl
+    ? liveImageUrl
     : !eventImgFailed && eventImageUrl
       ? eventImageUrl
       : null;
@@ -88,7 +57,7 @@ export function CameraCard({ camera, snapshotVersion = 0, onTap }: CameraCardPro
             className="h-full w-full object-cover"
             loading="lazy"
             onError={() => {
-              if (!snapshotFailed) setSnapshotFailed(true);
+              if (!liveImgFailed) setLiveImgFailed(true);
               else setEventImgFailed(true);
             }}
           />
@@ -105,16 +74,6 @@ export function CameraCard({ camera, snapshotVersion = 0, onTap }: CameraCardPro
             <span className={`tabular-nums ${batteryColor}`}>
               {Math.round(battery)}%
             </span>
-          </div>
-        )}
-
-        {/* Thumbnail age — bottom left */}
-        {ageLabel && (
-          <div className={`absolute bottom-1.5 left-1.5 flex items-center gap-0.5 rounded-full bg-black/60 px-1.5 py-0.5 text-xs backdrop-blur-sm ${
-            ageStale ? "text-accent-warm" : "text-text-dim"
-          }`}>
-            <Icon icon="mdi:clock-outline" width={10} />
-            <span className="tabular-nums">{ageLabel}</span>
           </div>
         )}
       </div>

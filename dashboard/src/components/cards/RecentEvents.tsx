@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useMemo } from "react";
 import { Icon } from "@iconify/react";
 import { useMultiStateHistory } from "../../hooks/useHistory";
 import type { CameraConfig } from "../../lib/entities";
@@ -108,8 +108,8 @@ export function RecentEvents({ cameras, doorbellEntity, onCameraTap }: RecentEve
             disabled={!event.camera}
             className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-bg-elevated active:bg-bg-elevated disabled:opacity-50"
           >
-            {/* Snapshot thumbnail */}
-            <EventThumbnail camera={event.camera} type={event.type} />
+            {/* Event type icon */}
+            <EventThumbnail type={event.type} />
 
             {/* Camera name + event type */}
             <div className="min-w-0 flex-1">
@@ -134,41 +134,20 @@ export function RecentEvents({ cameras, doorbellEntity, onCameraTap }: RecentEve
   );
 }
 
-function EventThumbnail({
-  camera,
-  type,
-}: {
-  camera: CameraConfig | null;
-  type: "person" | "doorbell";
-}) {
-  const [imgFailed, setImgFailed] = useState(false);
-
-  if (!camera || imgFailed) {
-    return (
-      <div
-        className={`flex h-10 w-14 shrink-0 items-center justify-center rounded-lg ${
-          type === "doorbell" ? "bg-accent-warm/15" : "bg-accent/15"
-        }`}
-      >
-        <Icon
-          icon={type === "doorbell" ? "mdi:doorbell" : "mdi:account-alert"}
-          width={18}
-          className={
-            type === "doorbell" ? "text-accent-warm" : "text-accent"
-          }
-        />
-      </div>
-    );
-  }
-
+// No saved-snapshot archive exists, so historical events show a type icon
+// rather than a "live" frame that would misleadingly imply "this is what it
+// looked like at the time of the event."
+function EventThumbnail({ type }: { type: "person" | "doorbell" }) {
   return (
-    <div className="relative h-10 w-14 shrink-0 overflow-hidden rounded-lg bg-black/30">
-      <img
-        src={`/local/snapshots/${camera.id}.jpg?_t=${Math.floor(Date.now() / 300_000)}`}
-        alt={camera.name}
-        className="h-full w-full object-cover"
-        loading="lazy"
-        onError={() => setImgFailed(true)}
+    <div
+      className={`flex h-10 w-14 shrink-0 items-center justify-center rounded-lg ${
+        type === "doorbell" ? "bg-accent-warm/15" : "bg-accent/15"
+      }`}
+    >
+      <Icon
+        icon={type === "doorbell" ? "mdi:doorbell" : "mdi:account-alert"}
+        width={18}
+        className={type === "doorbell" ? "text-accent-warm" : "text-accent"}
       />
     </div>
   );

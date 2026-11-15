@@ -32,9 +32,6 @@ export function SecurityView() {
   const [selectedCamera, setSelectedCamera] = useState<CameraConfig | null>(
     null,
   );
-  const [snapshotVersions, setSnapshotVersions] = useState<
-    Record<string, number>
-  >({});
 
   const sortedCameras = useMemo(() => sortCameras(entities), [entities]);
 
@@ -96,7 +93,6 @@ export function SecurityView() {
           <CameraCard
             key={camera.id}
             camera={camera}
-            snapshotVersion={snapshotVersions[camera.id] ?? 0}
             onTap={() => setSelectedCamera(camera)}
           />
         ))}
@@ -142,12 +138,6 @@ export function SecurityView() {
         open={selectedCamera !== null}
         onClose={() => setSelectedCamera(null)}
         gateLockEntity={GATE_LOCK}
-        onSnapshot={(cameraId) =>
-          setSnapshotVersions((v) => ({
-            ...v,
-            [cameraId]: (v[cameraId] ?? 0) + 1,
-          }))
-        }
       />
     </div>
   );

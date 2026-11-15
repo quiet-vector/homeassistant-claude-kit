@@ -315,10 +315,6 @@ export const ROOM_ZONE_MAP: Record<string, ZoneConfig> = {
   // "living_room": { sensorId: "sensor.lr_temp", overrideBoolean: "input_boolean.lr_override", overrideTarget: "input_number.lr_override_temp", targetId: "sensor.lr_effective_target" },
 };
 
-// ── Snapshot camera ───────────────────────────────────────────────────────
-
-export const SNAPSHOT_SAVE_CAMERA = "";   // set to camera entity if you want snapshot saving
-
 // ── Climate scheduling ────────────────────────────────────────────────────
 // sensor.* or input_datetime.* for next scheduled climate transition
 export const NEXT_CLIMATE_TRANSITION = "";

@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useState } from "react";
 import { useHass } from "@hakit/core";
 import type { HassEntities } from "home-assistant-js-websocket";
 import { callService } from "home-assistant-js-websocket";
@@ -7,7 +7,6 @@ import { Icon } from "@iconify/react";
 import type { CameraConfig } from "../../lib/entities";
 import { parseNumericState, formatRelativeTime } from "../../lib/format";
 import { buildImageUrl } from "../../lib/camera-utils";
-import { authHeaders, triggerSnapshot } from "./camera-services";
 import { CameraStats } from "./CameraStats";
 import { Go2RtcPlayer } from "../Go2RtcPlayer";
 import { SnapshotHistory, DateNavigator } from "../cards/SnapshotHistory";
@@ -17,27 +16,23 @@ interface CameraPopupProps {
   camera: CameraConfig | null;
   open: boolean;
   onClose: () => void;
-  onSnapshot?: (cameraId: string) => void;
   gateLockEntity?: string;
 }
 
-export function CameraPopup({ camera, open, onClose, onSnapshot, gateLockEntity }: CameraPopupProps) {
+export function CameraPopup({ camera, open, onClose, gateLockEntity }: CameraPopupProps) {
   return (
     <BottomSheet open={open && !!camera} onClose={onClose} className="flex flex-col overflow-hidden md:max-w-lg">
-      {camera && <CameraContent camera={camera} onSnapshot={onSnapshot} gateLockEntity={gateLockEntity} />}
+      {camera && <CameraContent camera={camera} gateLockEntity={gateLockEntity} />}
     </BottomSheet>
   );
 }
 
-function CameraContent({ camera, onSnapshot, gateLockEntity }: { camera: CameraConfig; onSnapshot?: (cameraId: string) => void; gateLockEntity?: string }) {
+function CameraContent({ camera, gateLockEntity }: { camera: CameraConfig; gateLockEntity?: string }) {
   const entities = useHass((s) => s.entities) as HassEntities;
   const connection = useHass((s) => s.connection);
   const [imgError, setImgError] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(false);
   const [viewingSnapshot, setViewingSnapshot] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
-  const [snapshotRefreshKey, setSnapshotRefreshKey] = useState(0);
-  const [isTakingSnapshot, setIsTakingSnapshot] = useState(false);
 
   const battery = parseNumericState(entities[camera.batterySensor]?.state);
   const wifi = parseNumericState(entities[camera.wifiSensor]?.state);
@@ -48,59 +43,6 @@ function CameraContent({ camera, onSnapshot, gateLockEntity }: { camera: CameraC
   // unlike the Eufy Security setup this component was originally built for.
   const isStreaming = cameraState !== undefined && cameraState !== "unavailable";
 
-  // Save snapshot once video frames are flowing (once per popup open).
-  // Skips if a snapshot was saved within the last 15 minutes.
-  // Delegates to copy_stream_snapshot.py which grabs a frame from go2rtc,
-  // verifies it's non-empty, then saves to /media/ (history) and /config/www/ (latest).
-  // onSnapshot stored in ref to keep it out of deps -- parent re-renders create new
-  // function refs constantly (HA WebSocket updates), which would clear the timer.
-  const onSnapshotRef = useRef(onSnapshot);
-  useLayoutEffect(() => { onSnapshotRef.current = onSnapshot; }, [onSnapshot]);
-  useEffect(() => {
-    if (!isPlaying) return;
-    let cancelled = false;
-
-    const checkAndSave = async () => {
-      // Check if a recent snapshot exists (< 15 min) -- skip if so
-      try {
-        const res = await fetch(`/local/snapshots/${camera.id}.jpg`, {
-          method: "HEAD",
-          headers: authHeaders(),
-        });
-        if (res.ok) {
-          const lastMod = res.headers.get("Last-Modified");
-          if (lastMod) {
-            const ageMs = Date.now() - new Date(lastMod).getTime();
-            if (ageMs < 15 * 60 * 1000) return; // fresh enough
-          }
-        }
-      } catch { /* proceed to save */ }
-      if (cancelled) return;
-
-      triggerSnapshot(camera.id, cancelled, () => {
-        if (!cancelled) {
-          setSnapshotRefreshKey((k) => k + 1);
-          onSnapshotRef.current?.(camera.id);
-        }
-      });
-    };
-
-    // Wait for the stream to stabilize before checking/saving
-    const timer = setTimeout(checkAndSave, 3000);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [isPlaying, camera.id]);
-
-  // Manual snapshot button handler
-  const takeManualSnapshot = () => {
-    if (isTakingSnapshot || !isStreaming) return;
-    setIsTakingSnapshot(true);
-    triggerSnapshot(camera.id, false, () => {
-      setSnapshotRefreshKey((k) => k + 1);
-      onSnapshotRef.current?.(camera.id);
-      setIsTakingSnapshot(false);
-    });
-  };
-
   // Last person detection from HA history (person sensor last "on" state)
   const personIsOn = entities[camera.personSensor]?.state === "on";
   const personLastChanged = entities[camera.personSensor]?.last_changed;
@@ -110,13 +52,12 @@ function CameraContent({ camera, onSnapshot, gateLockEntity }: { camera: CameraC
       ? formatRelativeTime(personLastChanged)
       : null;
 
-  // Prefer saved snapshot, fall back to event image
-  // Use a per-mount timestamp so each popup open busts the browser cache
-  const [mountTime] = useState(() => Date.now());
-  const imageEntity = entities[camera.eventImage];
-  const snapshotUrl = `/local/snapshots/${camera.id}.jpg?_t=${mountTime}`;
-  const eventImageUrl = buildImageUrl(imageEntity);
-  const imageUrl = !imgError ? snapshotUrl : eventImageUrl;
+  // Live frame via the camera entity's own entity_picture (HA's native
+  // camera_proxy), falling back to the event-image entity if that fails --
+  // no saved-snapshot archive exists.
+  const liveImageUrl = buildImageUrl(entities[camera.entity]);
+  const eventImageUrl = buildImageUrl(entities[camera.eventImage]);
+  const imageUrl = !imgError ? liveImageUrl : eventImageUrl;
   const showImage = !!imageUrl;
 
   const unlockGate = () => {
@@ -173,7 +114,6 @@ function CameraContent({ camera, onSnapshot, gateLockEntity }: { camera: CameraC
                   <Go2RtcPlayer
                     cameraEntity={camera.entity}
                     className="absolute inset-0 h-full w-full"
-                    onPlaying={() => setIsPlaying(true)}
                   />
                   {/* Stream overlay buttons */}
                   {camera.hasGateLock && (
@@ -184,17 +124,6 @@ function CameraContent({ camera, onSnapshot, gateLockEntity }: { camera: CameraC
                       <Icon icon="mdi:lock-open-variant" width={18} />
                     </button>
                   )}
-                  <button
-                    onClick={takeManualSnapshot}
-                    disabled={isTakingSnapshot}
-                    className="absolute bottom-2 right-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition-colors hover:bg-black/80 active:bg-black/80 disabled:opacity-50"
-                  >
-                    <Icon
-                      icon={isTakingSnapshot ? "mdi:loading" : "mdi:camera"}
-                      width={18}
-                      className={isTakingSnapshot ? "animate-spin" : ""}
-                    />
-                  </button>
                 </>
               ) : (
                 <div className="absolute inset-0 flex items-center justify-center">
@@ -228,7 +157,6 @@ function CameraContent({ camera, onSnapshot, gateLockEntity }: { camera: CameraC
         <SnapshotHistory
           cameraId={camera.id}
           selectedDate={selectedDate}
-          refreshKey={snapshotRefreshKey}
           onSelect={(url) => setViewingSnapshot(url)}
         />
       </div>
