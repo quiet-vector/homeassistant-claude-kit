@@ -1,0 +1,98 @@
+# WAN1 failover detection.
+#
+# HA's `unifi` integration only models WAN1/WAN2 latency sensors -- there is
+# no WAN3 entity for the U5G LTE backup (confirmed by reloading the unifi
+# config entry after the controller-side WAN3/Failover change; no new
+# entities appeared -- a library limitation, not a stale-entity issue). So
+# there is no direct "WAN3 is now carrying traffic" signal available.
+#
+# This infers a failover indirectly: if every WAN1 latency probe
+# (Cloudflare + Google + Microsoft) goes unavailable/unknown at once and
+# stays that way past the alert delay, WAN1 is down and the UDM SE's
+# Failover policy should already have switched to WAN3.
+#
+# See docs/system-overview.md -> "UniFi U5G LTE backup / WAN3 failover" for
+# the full writeup.
+
+input_boolean:
+  wan_failover_alerts_enabled:
+    name: WAN Failover Alerts Enabled
+    icon: mdi:bell-alert-outline
+    initial: true
+  wan_failover_active:
+    name: WAN1 Failover Active
+    icon: mdi:wan
+
+input_number:
+  wan_failover_alert_delay:
+    name: WAN Failover Alert Delay
+    icon: mdi:timer-alert-outline
+    min: 1
+    max: 30
+    step: 1
+    initial: 3
+    unit_of_measurement: min
+    mode: box
+
+automation:
+  - id: wan_failover_suspected
+    alias: WAN1 Failover — suspected
+    description: >-
+      Fires when all three WAN1 latency probes go unavailable at once and
+      stay down past the alert delay -- the best proxy HA has for "WAN1
+      dropped and the U5G/WAN3 failover should have kicked in."
+    triggers:
+      - trigger: template
+        value_template: >
+          {{ states('sensor.dream_machine_special_edition_cloudflare_wan_latency') in ['unavailable', 'unknown']
+             and states('sensor.dream_machine_special_edition_google_wan_latency') in ['unavailable', 'unknown']
+             and states('sensor.dream_machine_special_edition_microsoft_wan_latency') in ['unavailable', 'unknown'] }}
+        for:
+          minutes: "{{ states('input_number.wan_failover_alert_delay') | int(3) }}"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.wan_failover_alerts_enabled
+        state: 'on'
+      - condition: state
+        entity_id: input_boolean.wan_failover_active
+        state: 'off'
+    actions:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.wan_failover_active
+      - action: notify.household
+        data:
+          title: WAN1 appears down
+          message: >-
+            All three WAN1 latency probes have been unreachable for over
+            {{ states('input_number.wan_failover_alert_delay') }} min. The
+            UDM SE should have failed over to the U5G LTE backup (WAN3) by
+            now -- worth a quick check.
+    mode: single
+
+  - id: wan_failover_recovered
+    alias: WAN1 Failover — recovered
+    description: >-
+      Fires once all three WAN1 latency probes report real numbers again
+      after a suspected failover, confirming WAN1 is back.
+    triggers:
+      - trigger: template
+        value_template: >
+          {{ states('sensor.dream_machine_special_edition_cloudflare_wan_latency') not in ['unavailable', 'unknown']
+             and states('sensor.dream_machine_special_edition_google_wan_latency') not in ['unavailable', 'unknown']
+             and states('sensor.dream_machine_special_edition_microsoft_wan_latency') not in ['unavailable', 'unknown'] }}
+        for:
+          minutes: "{{ states('input_number.wan_failover_alert_delay') | int(3) }}"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.wan_failover_active
+        state: 'on'
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.wan_failover_active
+      - action: notify.household
+        data:
+          title: WAN1 back online
+          message: Primary internet connection has recovered.
+    mode: single

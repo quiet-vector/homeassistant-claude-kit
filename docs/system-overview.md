@@ -189,13 +189,32 @@ entities and reloading the `unifi` config entry (`entry_id:
 01KK9XWNJQR6V5Q86339S0P1AQ`) after the WAN3 config change; no new entities
 appeared. This is a library limitation, not a stale-entity issue.
 
-Practical effect: HA currently has no way to tell whether WAN3/the U5G is
-actively carrying traffic (an actual failover event), only whether the U5G
-*device itself* is online (`sensor.u5g_backup_state`). If you want HA/
-Uptime Kuma to notice a real failover, it would need to be inferred — e.g.
-an automation watching for `sensor.dream_machine_special_edition_cloudflare_wan_latency`
-going `unavailable`/`unknown` for a sustained period as a proxy for "WAN1 is
-down" — not yet built, needs an explicit ask since it's a new automation.
+Practical effect: HA has no way to tell whether WAN3/the U5G is actively
+carrying traffic (an actual failover event), only whether the U5G *device
+itself* is online (`sensor.u5g_backup_state`).
+
+**Failover alerting (2026-12-06), `config/packages/wan_failover.yaml`:**
+Since there's no WAN3 sensor, this infers a failover from WAN1 going dark —
+two automations watch all three WAN1 latency probes
+(Cloudflare/Google/Microsoft) together, since a single probe target
+flaking is far more likely than all three dropping at once:
+- `automation.wan1_failover_suspected` — fires when all three go
+  `unavailable`/`unknown` and stay that way past the alert delay; turns on
+  `input_boolean.wan_failover_active` and notifies `notify.household` ("WAN1
+  appears down... should have failed over to WAN3").
+- `automation.wan1_failover_recovered` — fires once all three report real
+  numbers again (same delay, for debounce symmetry) while
+  `wan_failover_active` is on; clears the latch and sends a recovery
+  notification.
+- `input_boolean.wan_failover_alerts_enabled` (default on) and
+  `input_number.wan_failover_alert_delay` (minutes, default 3) are both in
+  the dashboard Settings view under "WAN Failover" — per the no-hardcoded-
+  thresholds rule, the delay is tunable there rather than baked into the
+  automation.
+- This only detects "WAN1 is fully down," not "WAN3 is actually passing
+  traffic" — if WAN1 drops and the UniFi failover *doesn't* kick in for some
+  reason, this still fires (correctly flagging that something needs
+  attention), it just can't distinguish that case from a clean failover.
 
 ## Notifications / Alerts
 
@@ -224,6 +243,8 @@ Consumers of `notify.household`:
   `input_number.litter_drawer_reminder_minutes` until resolved; see
   "Litter-Robot drawer and hopper alerts" below.
 - `config/packages/health_check.yaml` — daily silent-failure scan.
+- `config/packages/wan_failover.yaml` — WAN1-down-suspected and
+  WAN1-recovered alerts (see "UniFi U5G LTE backup / WAN3 failover" above).
 - `config/node-red/flows.json` — security posture alerts (Push Critical /
   Warning / Clear). The Node-RED **add-on** (`a0d7b954_nodered`) must be
   restarted to pick up flow changes; a Core restart does not restart add-ons.
@@ -238,6 +259,8 @@ on the default target, not the household group.
 ### Input Booleans
 <!-- e.g. input_boolean.night_mode — Night Mode -->
 - `input_boolean.health_check_enabled` — Health Check Enabled
+- `input_boolean.wan_failover_alerts_enabled` — WAN Failover Alerts Enabled (default on)
+- `input_boolean.wan_failover_active` — WAN1 Failover Active (internal latch, not shown in Settings)
 
 ### Input Selects
 <!-- e.g. input_select.climate_mode — Climate Mode (Winter/Summer/Off) -->
@@ -247,6 +270,7 @@ on the default target, not the household group.
 - `input_number.litter_drawer_threshold_pct` — Litter Drawer Alert Threshold (%)
 - `input_number.litter_drawer_reminder_minutes` — Litter Drawer Reminder Interval
 - `input_number.health_stale_hours` — Health Check Stale Threshold (h)
+- `input_number.wan_failover_alert_delay` — WAN Failover Alert Delay (min, default 3)
 
 ### Input Datetimes
 <!-- e.g. input_datetime.morning_work_day — Morning Wake Time (Work Day) -->
@@ -304,6 +328,18 @@ that land while the loop is already running out of the log.
   `claude-code-ha/`, `.env*`, `CLAUDE.md`, `zigbee2mqtt/`, `esphome/`,
   `node-red/`, `.cache/`, `*.bak-*`, and the HA runtime files. Verified with
   `make diff` on 2026-11-02 — reports zero deletions.
+
+- **`packages/lighting.yaml` existed live on HA but never in this repo**
+  (discovered 2026-12-06 via `make diff` before pushing the WAN-failover
+  package — it showed up as a deletion). Holds one orphaned helper,
+  `input_number.lr_day_lux_off_cutoff` (300 lx), not referenced by any
+  automation currently. Pulled down with a single-file `scp` rather than a
+  full `make pull`, since a full pull's `--delete` would have wiped the
+  *new*, not-yet-pushed `wan_failover.yaml` sitting locally at the same
+  time. General lesson: **always check `make diff` for unexpected
+  deletions before `make push`** — a config file created directly on the
+  live instance (outside this workflow) and never pulled down will
+  otherwise get silently deleted the next time anyone pushes.
 
 ## HA-Native Lovelace Dashboards (2026-11-08)
 

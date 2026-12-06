@@ -12,6 +12,8 @@ import {
   TRANSITIONS,
   HEALTH_CHECK_TOGGLES,
   HEALTH_CHECK_NUMBERS,
+  WAN_FAILOVER_TOGGLES,
+  WAN_FAILOVER_NUMBERS,
   LITTER_ROBOT_NUMBERS,
 } from "./settings-constants";
 import {
@@ -92,6 +94,16 @@ export function SettingsView() {
           <BooleanRow key={c.entity} config={c} onToggle={toggleBoolean} />
         ))}
         {HEALTH_CHECK_NUMBERS.map((c) => (
+          <NumberRow key={c.entity} config={c} onChange={setNumber} />
+        ))}
+      </SettingSection>
+
+      {/* WAN failover */}
+      <SettingSection title="WAN Failover" icon="mdi:wan">
+        {WAN_FAILOVER_TOGGLES.map((c) => (
+          <BooleanRow key={c.entity} config={c} onToggle={toggleBoolean} />
+        ))}
+        {WAN_FAILOVER_NUMBERS.map((c) => (
           <NumberRow key={c.entity} config={c} onChange={setNumber} />
         ))}
       </SettingSection>

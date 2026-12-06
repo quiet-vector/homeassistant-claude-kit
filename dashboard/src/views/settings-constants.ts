@@ -79,6 +79,24 @@ export const HEALTH_CHECK_NUMBERS: NumberConfig[] = [
     help: "How long a phone must go without reporting, or an entity stay unavailable, before the scan flags it. Lower catches problems sooner but is noisier around reboots and brief outages." },
 ];
 
+// ── WAN failover ──────────────────────────────────────────────────────
+//
+// Backing helpers are defined in config/packages/wan_failover.yaml. Literal
+// entity IDs for the same reason as the health check block above: the
+// package creates them directly, so they are not setup-customize
+// placeholders that need populating.
+
+export const WAN_FAILOVER_TOGGLES: BooleanConfig[] = [
+  { kind: "boolean", entity: "input_boolean.wan_failover_alerts_enabled", label: "WAN Failover Alerts",
+    description: "Notify when WAN1 appears down",
+    help: "HA has no direct signal for the U5G LTE backup (WAN3) -- there's no WAN3 sensor in the unifi integration. This infers a failover from all three WAN1 latency probes going unavailable at once, and notifies when it clears too." },
+];
+
+export const WAN_FAILOVER_NUMBERS: NumberConfig[] = [
+  { kind: "number", entity: "input_number.wan_failover_alert_delay", label: "Alert Delay", unit: "min", min: 1, max: 30, step: 1,
+    help: "How long WAN1 must look fully down before alerting, and how long it must look fully back up before clearing the alert. Lower catches real outages sooner but is noisier around brief ISP blips." },
+];
+
 // ── Litter robot ──────────────────────────────────────────────────────
 //
 // Backing helpers are defined in config/packages/litter_robot.yaml. Literal
