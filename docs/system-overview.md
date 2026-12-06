@@ -172,6 +172,31 @@ block toggles and per-port PoE control. These let you flip real firewall
 rules from HA, which is a materially different risk than read-only
 monitoring — not enabled without an explicit ask.
 
+### UniFi U5G LTE backup / WAN3 failover (2026-12-06)
+
+A UniFi U5G LTE gateway was added, connected via the `USW Ultra` switch, and
+configured in the UniFi Network controller as **WAN3** with Failover policy
+(confirmed by user in the controller UI — primary is still WAN1). It's
+adopted and visible to HA through the `unifi` integration as its own device:
+`sensor.u5g_backup_state` (device connection state, currently `connected`),
+`sensor.u5g_backup_uptime`, `sensor.u5g_backup_uplink_mac`,
+`device_tracker.u5g_backup`, `button.u5g_backup_restart`.
+
+**Monitoring gap:** HA's `unifi` integration (via `aiounifi`) only models
+WAN1 and WAN2 latency sensors (`sensor.dream_machine_special_edition_*_wan_latency`
+/ `*_wan2_latency`) — there is no WAN3 equivalent. Confirmed by searching
+entities and reloading the `unifi` config entry (`entry_id:
+01KK9XWNJQR6V5Q86339S0P1AQ`) after the WAN3 config change; no new entities
+appeared. This is a library limitation, not a stale-entity issue.
+
+Practical effect: HA currently has no way to tell whether WAN3/the U5G is
+actively carrying traffic (an actual failover event), only whether the U5G
+*device itself* is online (`sensor.u5g_backup_state`). If you want HA/
+Uptime Kuma to notice a real failover, it would need to be inferred — e.g.
+an automation watching for `sensor.dream_machine_special_edition_cloudflare_wan_latency`
+going `unavailable`/`unknown` for a sustained period as a proxy for "WAN1 is
+down" — not yet built, needs an explicit ask since it's a new automation.
+
 ## Notifications / Alerts
 
 All personal push alerts go through a single legacy notify group defined in
