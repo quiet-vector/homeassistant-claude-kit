@@ -49,6 +49,14 @@ automation:
              and states('sensor.dream_machine_special_edition_microsoft_wan_latency') in ['unavailable', 'unknown'] }}
         for:
           minutes: "{{ states('input_number.wan_failover_alert_delay') | int(3) }}"
+      # Quiet hours ending re-arms this: if WAN1 went down *during* quiet
+      # hours, the template trigger above fires once, gets blocked by the
+      # quiet_hours condition below, and (same as the litter-robot drawer
+      # reminder) would otherwise never fire again on its own -- nothing
+      # about the WAN sensors changes just because quiet hours ends.
+      - trigger: state
+        entity_id: input_boolean.quiet_hours
+        to: "off"
     conditions:
       - condition: state
         entity_id: input_boolean.wan_failover_alerts_enabled
@@ -56,6 +64,14 @@ automation:
       - condition: state
         entity_id: input_boolean.wan_failover_active
         state: 'off'
+      - condition: state
+        entity_id: input_boolean.quiet_hours
+        state: 'off'
+      - condition: template
+        value_template: >
+          {{ states('sensor.dream_machine_special_edition_cloudflare_wan_latency') in ['unavailable', 'unknown']
+             and states('sensor.dream_machine_special_edition_google_wan_latency') in ['unavailable', 'unknown']
+             and states('sensor.dream_machine_special_edition_microsoft_wan_latency') in ['unavailable', 'unknown'] }}
     actions:
       - action: input_boolean.turn_on
         target:
@@ -68,6 +84,25 @@ automation:
             {{ states('input_number.wan_failover_alert_delay') }} min. The
             UDM SE should have failed over to the U5G LTE backup (WAN3) by
             now -- worth a quick check.
+      - action: tts.speak
+        target:
+          entity_id: tts.google_translate_en_com
+        data:
+          media_player_entity_id: media_player.living_room_display
+          message: Your home internet appears to be down. It should have switched over to the cellular backup.
+          cache: false
+      - action: media_player.volume_set
+        target:
+          entity_id: media_player.family_room_wifi
+        data:
+          volume_level: 0.8
+      - action: tts.speak
+        target:
+          entity_id: tts.google_translate_en_com
+        data:
+          media_player_entity_id: media_player.family_room_wifi
+          message: Your home internet appears to be down. It should have switched over to the cellular backup.
+          cache: false
     mode: single
 
   - id: wan_failover_recovered
@@ -83,10 +118,23 @@ automation:
              and states('sensor.dream_machine_special_edition_microsoft_wan_latency') not in ['unavailable', 'unknown'] }}
         for:
           minutes: "{{ states('input_number.wan_failover_alert_delay') | int(3) }}"
+      # Same re-arm reasoning as the suspected automation above: WAN1
+      # recovering during quiet hours would otherwise never get reported.
+      - trigger: state
+        entity_id: input_boolean.quiet_hours
+        to: "off"
     conditions:
       - condition: state
         entity_id: input_boolean.wan_failover_active
         state: 'on'
+      - condition: state
+        entity_id: input_boolean.quiet_hours
+        state: 'off'
+      - condition: template
+        value_template: >
+          {{ states('sensor.dream_machine_special_edition_cloudflare_wan_latency') not in ['unavailable', 'unknown']
+             and states('sensor.dream_machine_special_edition_google_wan_latency') not in ['unavailable', 'unknown']
+             and states('sensor.dream_machine_special_edition_microsoft_wan_latency') not in ['unavailable', 'unknown'] }}
     actions:
       - action: input_boolean.turn_off
         target:
@@ -95,4 +143,23 @@ automation:
         data:
           title: WAN1 back online
           message: Primary internet connection has recovered.
+      - action: tts.speak
+        target:
+          entity_id: tts.google_translate_en_com
+        data:
+          media_player_entity_id: media_player.living_room_display
+          message: Your home internet connection is back online.
+          cache: false
+      - action: media_player.volume_set
+        target:
+          entity_id: media_player.family_room_wifi
+        data:
+          volume_level: 0.8
+      - action: tts.speak
+        target:
+          entity_id: tts.google_translate_en_com
+        data:
+          media_player_entity_id: media_player.family_room_wifi
+          message: Your home internet connection is back online.
+          cache: false
     mode: single

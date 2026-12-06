@@ -206,6 +206,17 @@ flaking is far more likely than all three dropping at once:
   numbers again (same delay, for debounce symmetry) while
   `wan_failover_active` is on; clears the latch and sends a recovery
   notification.
+- Both alerts (2026-12-06) also push + speak through `notify.household`
+  and TTS to `media_player.living_room_display` /
+  `media_player.family_room_wifi` — same shape as Washer/Dryer Done and
+  the Litter Robot alerts — gated on `input_boolean.quiet_hours`. Because
+  the whole automation (push included) is gated, each has a second
+  trigger that re-arms on `quiet_hours` turning `off`, with the "WAN1 is
+  actually down/up right now" check duplicated into `conditions:` —
+  otherwise a failover that happened *during* quiet hours would never get
+  reported at all once morning comes, since nothing about the WAN
+  sensors changes just because quiet hours ends. Same pattern as the
+  litter-robot drawer reminder's re-arm trigger.
 - `input_boolean.wan_failover_alerts_enabled` (default on) and
   `input_number.wan_failover_alert_delay` (minutes, default 3) are both in
   the dashboard Settings view under "WAN Failover" — per the no-hardcoded-
