@@ -331,12 +331,19 @@ that land while the loop is already running out of the log.
 
 - **`packages/lighting.yaml` existed live on HA but never in this repo**
   (discovered 2026-12-06 via `make diff` before pushing the WAN-failover
-  package — it showed up as a deletion). Holds one orphaned helper,
-  `input_number.lr_day_lux_off_cutoff` (300 lx), not referenced by any
-  automation currently. Pulled down with a single-file `scp` rather than a
-  full `make pull`, since a full pull's `--delete` would have wiped the
-  *new*, not-yet-pushed `wan_failover.yaml` sitting locally at the same
-  time. General lesson: **always check `make diff` for unexpected
+  package — it showed up as a deletion). Pulled down first with a
+  single-file `scp` (a full `make pull` would have wiped the *new*,
+  not-yet-pushed `wan_failover.yaml` sitting locally at the same time),
+  inspected, then deleted entirely (2026-12-06): it held one orphaned
+  helper, `input_number.lr_day_lux_off_cutoff` (300 lx, created
+  2026-07-06), which nothing ever read. The living room's actual
+  day-mode "bright enough to skip lights" logic is the newer
+  `sensor.lr_light_pressure` template sensor (`configuration.yaml`) +
+  Node-RED's "40 - Lighting" hysteresis bands — a hard raw-lux cutoff on
+  top of that would have reintroduced the oscillation-near-boundary
+  problem the hysteresis exists to prevent, so the helper was removed
+  rather than wired in. General lesson: **always check `make diff` for
+  unexpected
   deletions before `make push`** — a config file created directly on the
   live instance (outside this workflow) and never pulled down will
   otherwise get silently deleted the next time anyone pushes.
